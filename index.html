@@ -211,19 +211,23 @@ vec3 street(vec2 p,float b){
   return c;
 }
 /* 유리의 물방울: xy 굴절, z 맑은 정도 */
-vec3 drops(vec2 p,float k,float seed){
-  vec2 q=p*k,i=floor(q),f=fract(q)-.5; float a=h2(i+seed),z=h2(i+seed+7.3);
-  vec2 d=f-(vec2(a,z)-.5)*.55; d.y*=.82; float r=.05+.17*a*a;
-  float m=smoothstep(r,r*.7,length(d))*step(.6,z);
+vec3 drops(vec2 p,float k,float seed,float keep){
+  vec2 q=p*k,i=floor(q),f=fract(q)-.5; float a=h2(i+seed),z=h2(i+seed+7.3),v=h2(i+seed+3.1);
+  vec2 d=f-(vec2(a,z)-.5)*.5; d.x+=d.y*(v-.5)*.5; d.y*=.8+.25*v;
+  float r=.045+.2*v*v*v;
+  r*=.92+.16*noise(normalize(d+1e-4)*1.1+i*3.7);          /* 찌그러진 윤곽 */
+  float m=smoothstep(r,r*.72,length(d))*step(keep,h2(i+seed+5.9));
   return vec3(d/r*m,m);
 }
-vec3 slide(vec2 p,float k,float seed){
-  float x=p.x*k,i=floor(x),a=h1(i+seed); if(a<.52)return vec3(0.);
-  float w=(a-.76)*.9+.07*sin(p.y*15.+a*40.)+.03*sin(p.y*37.+a*9.),dx=fract(x)-.5-w;
-  float head=.62-mod(T*(.022+.05*a)+a*7.,1.5),dy=p.y-head;
-  float m=smoothstep(.15,.09,length(vec2(dx,dy*k*.7)));
-  float tr=smoothstep(.075,.03,abs(dx))*step(0.,dy)*smoothstep(.75,.0,dy);
-  return vec3(vec2(dx*7.,dy*k*4.)*m,max(m,tr*.85));
+/* 물이 흘러내린 자국: 머리도 꼬리도 없이, 곧고 폭이 들쭉날쭉한 옅은 줄 */
+float runs(vec2 p,float k,float seed){
+  float x=p.x*k,i=floor(x),a=h1(i+seed),b=h1(i+seed+4.7); if(a<.5)return 0.;
+  float c=(b-.5)*.5+.05*(noise(vec2(p.y*3.+a*50.,i))-.5);
+  float w=.05+.07*b; w*=.55+.9*noise(vec2(p.y*11.+b*30.,i+9.));
+  float end=.5-1.15*fract(a*7.3+T*.006*(.5+b));
+  float len=smoothstep(end-.02,end+.16,p.y);
+  float gaps=smoothstep(.22,.5,noise(vec2(p.y*16.,i*3.+a*9.)));
+  return smoothstep(w,w*.35,abs(fract(x)-.5-c))*len*mix(.35,1.,gaps);
 }
 float word(vec2 f){vec4 t=texture2D(W,f/R+vec2(0.,-S*.06));return max(t.r,t.g);}
 void main(){
@@ -235,28 +239,33 @@ void main(){
   /* 글자 아래로 흐르는 물줄기 */
   for(int l=0;l<2;l++){
     float base=(l==0?-.075:-.33)*1.+Y*(l==0?1.:0.)-.0+S*.06,cw=.034,ci=floor(p.x/cw),a=h1(ci+float(l)*31.);
-    float dx=p.x-(ci+.5)*cw-.006*sin(p.y*26.+a*30.)-.006*(a-.5),dy=base+.02-p.y,len=.04+.2*a*a;
+    float dx=p.x-(ci+.5)*cw-.0025*(noise(vec2(p.y*14.,ci))-.5)-.006*(a-.5),dy=base+.02-p.y,len=.04+.2*a*a;
     vec2 at=vec2(((ci+.5)*cw)*R.y+.5*R.x,(base+.035)*R.y+.5*R.y);
     float on=step(.55,a)*word(at);
-    clear=max(clear,on*step(0.,dy)*smoothstep(len,len*.75,dy)*smoothstep(.0036,.0016,abs(dx)));
+    clear=max(clear,on*step(0.,dy)*smoothstep(len,len*.55,dy)*smoothstep(1.,.45,abs(dx)/(.0046*(1.-.7*clamp(dy/len,0.,1.))+.0006)));
   }
   for(int i=0;i<13;i++){
     vec3 A=P[i],B=P[i+1]; if(A.z<=0.||B.z<=0.)continue;
     vec2 pa=p-A.xy,ba=B.xy-A.xy; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.);
     clear=max(clear,smoothstep(.045,.022,length(pa-ba*h)+(n-.5)*.018)*min(1.,mix(A.z,B.z,h)*1.6));
   }
-  vec3 d=drops(p,34.,1.),e=drops(p+.37,19.,5.),g=slide(p,13.,2.),o=slide(p+.21,8.,11.);
+  mat2 tilt=mat2(.921,.389,-.389,.921);
+  vec3 d=drops(tilt*p,62.,1.,.5),e=drops(tilt*p+.37,33.,5.,.6),g=drops(p*tilt+.11,17.,9.,.72);
+  float run=max(runs(p,11.,2.),runs(p+.21,6.5,11.)*.8);
   /* 메뉴와 문구 자리는 물방울을 비워 읽기 쉽게 */
   float dry=max(smoothstep(.385,.41,p.y),smoothstep(Q.x+.05,Q.x,p.x)*smoothstep(Q.y-.03,Q.y,p.y));
-  d*=1.-dry; e*=1.-dry; g*=1.-dry; o*=1.-dry;
-  float wet=max(max(d.z*.8,e.z),max(g.z,o.z)); vec2 bend=d.xy+e.xy+g.xy+o.xy;
+  d*=1.-dry; e*=1.-dry; g*=1.-dry; run*=1.-dry;
+  float wet=max(max(d.z*.6,e.z*.85),g.z); vec2 bend=d.xy*.7+e.xy+g.xy;
   vec3 far=street(p+(n-.5)*.02,.085),near=street(p-bend*.11,mix(.011,.006,wet));
   vec3 mist=mix(vec3(.66,.665,.60),vec3(.80,.81,.76),smoothstep(-.5,.45,p.y));
   float m=.66+.16*(n-.5)+.05*(fine-.5);
   vec3 fog=mix(far*1.12,mist,m);
-  vec3 col=mix(fog,near*mix(1.,.86,clear)*(.9+.1*n),max(clear*.98,wet*.7));
-  col+=.16*smoothstep(.25,.9,bend.y)*wet;
-  col*=1.-.24*smoothstep(-.2,-.9,bend.y)*wet;
+  vec3 col=mix(fog,near*mix(1.,.86,clear)*(.9+.1*n),max(clear*.98,run*.17));
+  /* 물방울: 바깥이 뒤집혀 비쳐 위는 어둡고 아래는 밝음 + 작은 반사광 */
+  vec3 lens=mix(mix(fog,near,.55)*.86,mist*1.16,smoothstep(.25,-.85,bend.y));
+  lens+=.45*smoothstep(.3,.0,length(bend-vec2(-.35,.45)));
+  col=mix(col,lens,wet*.8);
+  
   col=mix(col,col*vec3(1.05,1.,.93),.8);
   col+=(h2(f+fract(floor(T*10.)*.137)*91.)-.5)*.07;
   col*=1.-.25*smoothstep(.4,1.05,length((f/R-.5)*vec2(1.15,1.3)));
