@@ -34,7 +34,7 @@ a:focus-visible{outline:3px solid var(--signal);outline-offset:4px;border-radius
 .scene{position:relative;height:100%;overflow:hidden;background:var(--night);isolation:isolate}
 /* 사진 두 겹: 전체는 살짝 흐리게, 걷는 사람 주변만 선명하게 */
 .shot{position:absolute;inset:0 0 0 auto;width:64%;overflow:hidden}
-.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 74%;display:block}
+.shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:100% 74%;display:block}
 .shot .blur{filter:blur(5px);scale:1.02}
 .shot .sharp{-webkit-mask:radial-gradient(ellipse 62% 58% at 78% 66%,#000 45%,transparent);mask:radial-gradient(ellipse 62% 58% at 78% 66%,#000 45%,transparent);animation:focus 2.4s .25s cubic-bezier(.3,.6,.2,1) backwards}
 .shot::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,var(--night),transparent 16%),linear-gradient(rgb(20 14 11/.72),transparent 22%)}
@@ -83,6 +83,7 @@ body:not(.dark) .stage{background:none}
 .dark .about p{color:#b9aa95}
 footer{padding:28px 0 40px;color:var(--mute);font-size:.95rem}
 
+@media(max-aspect-ratio:5/4){.hero-copy h1{font-size:min(10.6vw,30vh)}}
 @media(max-width:640px){
   .top nav a:not(.pill){display:none}
   .shot{inset:auto 0 0 auto;width:100%;height:74%}
