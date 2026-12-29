@@ -24,16 +24,16 @@ a{color:inherit;text-decoration:none}
 a:focus-visible{outline:3px solid var(--signal);outline-offset:4px;border-radius:6px}
 
 /* 상단 메뉴 */
-.top{position:absolute;z-index:5;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:calc(var(--gap) + clamp(16px,2.4vw,30px)) calc(var(--gap) + clamp(18px,3vw,40px));color:var(--cream);font-family:var(--display)}
+.top{position:absolute;z-index:5;inset:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:calc(var(--gap) + clamp(16px,2.4vw,30px)) calc(var(--gap) + clamp(18px,3vw,40px));color:var(--ink);font-family:var(--display)}
 .top b{font-size:1rem;font-weight:700}
 .top nav{display:flex;align-items:center;gap:clamp(16px,2.6vw,34px);font-weight:600;font-size:.95rem}
 .top .pill{border-bottom:2px solid var(--signal);padding-bottom:3px}
 
 /* 메인 화면 */
 .hero{position:relative;height:100vh;height:100svh;min-height:540px;padding:var(--gap)}
-.scene{position:relative;height:100%;overflow:hidden;background:linear-gradient(#4a5480,#a0707a 55%,#12292d);isolation:isolate}
+.scene{position:relative;height:100%;overflow:hidden;background:linear-gradient(#aeb2a6,#a3a496 45%,#8d8877);isolation:isolate}
 #sky{position:absolute;inset:0;width:100%;height:100%;display:block}
-.hero-copy{position:absolute;inset:0;padding:clamp(92px,15vh,140px) clamp(18px,3vw,40px) 0;color:var(--cream);font-family:var(--display)}
+.hero-copy{position:absolute;inset:0;padding:clamp(92px,15vh,140px) clamp(18px,3vw,40px) 0;color:var(--ink);font-family:var(--display)}
 .hero-copy p{font-size:clamp(1.15rem,2vw,1.75rem);font-weight:600;line-height:1.3;text-transform:uppercase}
 .hero-copy time{display:block;margin-top:.9em;font-size:clamp(.95rem,1.2vw,1.1rem);font-weight:500}
 .hero-copy h1{position:absolute;left:clamp(18px,3vw,40px);bottom:12%;font-size:clamp(4rem,15vw,13rem);line-height:.95;text-transform:uppercase}
@@ -155,79 +155,111 @@ const el = (tag, text, cls) => { const n = document.createElement(tag); if (text
 const clamp = (v,a=0,b=1) => Math.min(b, Math.max(a, v));
 const smooth = (a,b,v) => { const t = clamp((v-a)/(b-a)); return t*t*(3-2*t); };
 
-/* 날짜와 하늘: 한국 시각에 따라 해의 위치와 하늘색이 바뀜 (?h=20 처럼 붙이면 시간대 미리보기) */
+/* 날짜: 한국 시각 기준 */
 const now = new Date();
 $("#today").textContent = now.toLocaleDateString("en-US",{timeZone:"Asia/Seoul",weekday:"long",month:"long",day:"numeric"});
 $("#year").textContent = now.getFullYear();
-const kst = (now.getUTCHours() + 9) % 24 + now.getUTCMinutes()/60;
-const q = new URLSearchParams(location.search).get("h");
-const h = q === null || isNaN(q) ? kst : +q;
-const night = h < 6 || h >= 19;
 const hero = $("#hero");
-/* 시간대별 색: 하늘 위 / 하늘 아래 / 먼 언덕 / 가까운 언덕 / 빛 / 해 */
-const TIMES = {
-  morning:["#46527f","#a8737c","#6f7d8a","#12292f","#f0ae8e","#e2654a"],
-  day:    ["#2c5f6e","#5d8986","#4f7f7d","#0e2c31","#efcf9f","#e2654a"],
-  dusk:   ["#3a4272","#9c6474","#5d5f7c","#101f2b","#ee9472","#de4f38"],
-  night:  ["#0a1122","#2f3b5e","#2e465f","#060f16","#8aa0c0","#c9c3ae"]
-};
-const order = ["morning","day","dusk","night"];
-const nowName = night ? "night" : h < 9 ? "morning" : h < 16 ? "day" : "dusk";
-const nextName = order[(order.indexOf(nowName)+1)%4], afterName = order[(order.indexOf(nowName)+2)%4];
 
-/* 메인 배경 (WebGL, 외부 라이브러리 없음)
-   - 제목 두 줄이 서로 다른 언덕 뒤에 서 있음
-   - 세로 띠 두 개는 같은 풍경의 다음 시간대를 보여줌 */
+/* 메인 배경: 비 오는 날 김 서린 창 (WebGL, 외부 라이브러리·사진 없음)
+   제목은 김을 닦아 낸 자국이고, 그 사이로 바깥 거리가 보임. 마우스나 손가락이 지나가면 김이 잠깐 닦임 */
 const canvas = $("#sky"), gl = canvas.getContext("webgl", {antialias:false, alpha:false});
-let paint = () => {}, seen = true, mx = 0, tx = 0;
+let paint = () => {}, seen = true;
+const TRAIL = 14, trail = new Float32Array(TRAIL*3).fill(-9);
 const FS = `precision highp float;
-uniform vec2 R; uniform float T,S,M,A; uniform vec3 C[18]; uniform vec4 B; uniform sampler2D W;
-float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-float edge(float i,float x){
-  float a=.046+.008*i;
-  float g=(i==1.||i==4.)?A:(i>4.?.55:1.);
-  return -.075-.064*i+g*(a*sin(x*(1.9+.27*i)+i*2.17+T*.09)+a*.42*sin(x*(4.1-.2*i)-i*1.31-T*.06))-S*.045*i;
+uniform vec2 R; uniform float T,S,Y; uniform vec2 Q; uniform vec3 P[14]; uniform sampler2D W;
+float h1(float n){return fract(sin(n*127.1)*43758.5453);}
+float h2(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float noise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y);}
+float box(vec2 p,vec2 c,vec2 s,float b){vec2 d=abs(p-c)-s;return smoothstep(b,-b,d.x)*smoothstep(b,-b,d.y);}
+float ball(vec2 p,vec2 c,vec2 s,float b){return smoothstep(1.+b/s.x,1.-b/s.x,length((p-c)/s));}
+vec3 person(vec3 col,vec2 p,float x,float k,vec3 coat,float b){
+  float y=-.235+.004*sin(T*3.+k*5.);
+  col=mix(col,vec3(.05,.045,.045),box(p,vec2(x,y-.1*k),vec2(.022,.07)*k,b));
+  col=mix(col,coat,ball(p,vec2(x,y+.03*k),vec2(.047,.115)*k,b));
+  return mix(col,vec3(.13,.085,.065),ball(p,vec2(x+.004,y+.165*k),vec2(.022,.029)*k,b));
 }
-float word(vec2 f,float lift,int ch){
-  vec4 t=texture2D(W,f/R+vec2(0.,lift)); return ch==0?t.r:t.g;
+/* 거리 풍경. b가 클수록 초점이 나감 */
+vec3 street(vec2 p,float b){
+  if(R.x<R.y*.8)p.x+=.15; /* 세로 화면에서는 어두운 건물이 제목 뒤에 오도록 */
+  vec3 c=mix(vec3(.2,.19,.17),vec3(.47,.51,.49),smoothstep(-.1,.5,p.y));
+  c=mix(c,vec3(.2,.16,.135),box(p,vec2(-.72,.2),vec2(.3,.5),b));
+  c=mix(c,vec3(.29,.2,.15),box(p,vec2(-.22,.05),vec2(.2,.32),b));
+  c=mix(c,vec3(.105,.13,.135),box(p,vec2(.2,.12),vec2(.17,.55),b));
+  c=mix(c,vec3(.33,.13,.1),box(p,vec2(.66,.1),vec2(.27,.4),b));
+  for(int i=0;i<9;i++){float f=float(i),q=h1(f+3.);
+    vec2 w=vec2(-.9+f*.215,.13+.09*floor(h1(f*2.7)*3.));
+    c=mix(c,mix(vec3(.78,.55,.27),vec3(.5,.58,.54),step(.6,q)),box(p,w,vec2(.026,.034),b)*(.45+.5*q));}
+  c=mix(c,vec3(.93,.66,.29),box(p,vec2(-.27,-.115),vec2(.15,.105),b));
+  c=mix(c,vec3(.12,.09,.07),box(p,vec2(-.25,-.115),vec2(.006,.105),b)+box(p,vec2(-.34,-.115),vec2(.004,.105),b)*.9);
+  c=mix(c,vec3(.62,.1,.075),box(p,vec2(-.27,.02),vec2(.18,.034),b));
+  c=mix(c,vec3(.82,.79,.68),box(p,vec2(.68,-.12),vec2(.14,.1),b)*.85);
+  c=mix(c,vec3(.09,.2,.2),box(p,vec2(.68,.01),vec2(.17,.03),b));
+  float g=smoothstep(-.235+b,-.235-b,p.y);
+  c=mix(c,vec3(.115,.11,.11),g);
+  c+=g*(vec3(.62,.36,.12)*box(p,vec2(-.27,-.36),vec2(.12,.15),b+.05)+vec3(.35,.33,.27)*box(p,vec2(.68,-.36),vec2(.1,.12),b+.05)*.8)*(.55+.45*noise(p*vec2(9.,60.)));
+  float t=mod(T*.035+.62,2.6)-1.3;
+  vec2 v=p-vec2(t,-.235);
+  c=mix(c,vec3(.86,.58,.1),max(box(v,vec2(0.),vec2(.18,.038),b),box(v,vec2(-.01,.052),vec2(.1,.034),b)));
+  c=mix(c,vec3(.13,.15,.15),box(v,vec2(-.01,.054),vec2(.083,.022),b)*.9);
+  c=mix(c,vec3(.03),ball(v,vec2(-.11,-.04),vec2(.03),b)+ball(v,vec2(.11,-.04),vec2(.03),b));
+  c+=vec3(.9,.16,.08)*ball(v,vec2(-.178,.002),vec2(.012+b*.35),b);
+  c=person(c,p,.42-mod(T*.012,2.2)+(.42-mod(T*.012,2.2)<-1.2?2.4:0.),1.05,vec3(.6,.09,.075),b);
+  c=person(c,p,mod(T*.009+.55,2.4)-1.2,1.18,vec3(.07,.085,.1),b);
+  c+=vec3(.12,.55,.34)*ball(p,vec2(.17,.165),vec2(.014+b*.4),b)*.8;
+  return c;
 }
+/* 유리의 물방울: xy 굴절, z 맑은 정도 */
+vec3 drops(vec2 p,float k,float seed){
+  vec2 q=p*k,i=floor(q),f=fract(q)-.5; float a=h2(i+seed),z=h2(i+seed+7.3);
+  vec2 d=f-(vec2(a,z)-.5)*.55; d.y*=.82; float r=.05+.17*a*a;
+  float m=smoothstep(r,r*.7,length(d))*step(.6,z);
+  return vec3(d/r*m,m);
+}
+vec3 slide(vec2 p,float k,float seed){
+  float x=p.x*k,i=floor(x),a=h1(i+seed); if(a<.52)return vec3(0.);
+  float w=(a-.76)*.9+.07*sin(p.y*15.+a*40.)+.03*sin(p.y*37.+a*9.),dx=fract(x)-.5-w;
+  float head=.62-mod(T*(.022+.05*a)+a*7.,1.5),dy=p.y-head;
+  float m=smoothstep(.15,.09,length(vec2(dx,dy*k*.7)));
+  float tr=smoothstep(.075,.03,abs(dx))*step(0.,dy)*smoothstep(.75,.0,dy);
+  return vec3(vec2(dx*7.,dy*k*4.)*m,max(m,tr*.85));
+}
+float word(vec2 f){vec4 t=texture2D(W,f/R+vec2(0.,-S*.06));return max(t.r,t.g);}
 void main(){
-  vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y; float px=1./R.y,u=f.x/R.x,asp=R.x/R.y;
-  float b1=step(B.x,u)*step(u,B.y),b2=step(B.z,u)*step(u,B.w);
-  vec3 c0=C[0],c1=C[1],c2=C[2],c3=C[3],c4=C[4],c5=C[5];
-  if(b1>.5){c0=C[6];c1=C[7];c2=C[8];c3=C[9];c4=C[10];c5=C[11];}
-  if(b2>.5){c0=C[12];c1=C[13];c2=C[14];c3=C[15];c4=C[16];c5=C[17];}
-  p.x+=b1*.42-b2*.3;
-  vec2 sun=vec2(asp*.27+M*.012,.13-S*.1-b1*.1+b2*.06);
-  float ds=length(p-sun),rad=.115;
-  vec3 col=mix(c1,c0,smoothstep(-.16,.46,p.y));
-  float cl=sin(p.x*3.+sin(p.y*9.+T*.03)*1.2+T*.02)*sin(p.y*17.+p.x*2.4);
-  col+=cl*.022;
-  col=mix(col,c4,.42*exp(-ds*4.2));
-  float disc=smoothstep(rad+.002,rad-.002,ds);
-  col=mix(col,mix(c5,c4,.45*smoothstep(-.1,.12,p.y-sun.y)),disc);
-  vec3 ink=vec3(.945,.902,.812);
-  for(int n=0;n<7;n++){
-    float i=float(n),k=i/6.,x=p.x+M*.012*(i-2.);
-    if(n==1){float w=word(f,S*.045,0);col=mix(col,ink*(.9+.1*smoothstep(-.17,.02,p.y)),w);}
-    if(n==4){float w=word(f,S*.18,1);col=mix(col,ink*(.88+.12*smoothstep(-.37,-.17,p.y)),w);}
-    float e=edge(i,x),d=e-p.y,sl=(edge(i,x+.01)-e)/.01;
-    col*=1.-vec3(.4,.34,.26)*exp(-max(-d,0.)*(26.-1.5*i+((n==1||n==4)?14.:0.)+max(0.,.35-A)*300.))*step(.5,i)*step(d,0.);
-    float dx=x-sun.x,side=dx/(abs(dx)+.12),near=exp(-abs(dx)*1.1);
-    float lit=clamp(.55+sl*side*1.6,0.,1.);
-    vec3 base=mix(c2,c3,pow(k,.8));
-    float w=x*(5.5+.5*i)+d*(19.-i)+i*1.9+1.3*sin(x*2.6+i+T*.08);
-    float fold=.5+.5*sin(w); fold=fold*fold*(3.-2.*fold);
-    vec3 c=base*mix(vec3(.68,.74,.8),vec3(1.14),fold);
-    c=mix(c,c4,(.42*exp(-d*19.)*lit+.12*fold*lit*exp(-d*5.))*(.3+.7*near));
-    c+=c4*.16*exp(-max(d,0.)*150.)*(.3+near);
-    c*=1.-.3*smoothstep(.03,.4,d);
-    float soft=n==6?.012:px*1.2;
-    col=mix(col,c,smoothstep(-soft,soft,d));
+  vec2 f=gl_FragCoord.xy,p=(f-.5*R)/R.y;
+  float n=noise(p*7.),fine=noise(p*70.);
+  /* 닦인 자국: 가장자리를 조금 흔들어 손으로 문지른 느낌 */
+  vec2 j=(vec2(noise(p*22.),noise(p*22.+9.))-.5)*R.y*.007;
+  float t=word(f+j),clear=smoothstep(.3,.72,t+(fine-.5)*.2);
+  /* 글자 아래로 흐르는 물줄기 */
+  for(int l=0;l<2;l++){
+    float base=(l==0?-.075:-.33)*1.+Y*(l==0?1.:0.)-.0+S*.06,cw=.034,ci=floor(p.x/cw),a=h1(ci+float(l)*31.);
+    float dx=p.x-(ci+.5)*cw-.006*sin(p.y*26.+a*30.)-.006*(a-.5),dy=base+.02-p.y,len=.04+.2*a*a;
+    vec2 at=vec2(((ci+.5)*cw)*R.y+.5*R.x,(base+.035)*R.y+.5*R.y);
+    float on=step(.55,a)*word(at);
+    clear=max(clear,on*step(0.,dy)*smoothstep(len,len*.75,dy)*smoothstep(.0036,.0016,abs(dx)));
   }
-  float g=hash(f+fract(floor(T*10.)*.137)*91.)-.5;
-  col+=g*.075*(1.-.4*dot(col,vec3(.33)));
-  col*=1.-.22*smoothstep(.35,1.,length((f/R-.5)*vec2(1.1,1.3)));
+  for(int i=0;i<13;i++){
+    vec3 A=P[i],B=P[i+1]; if(A.z<=0.||B.z<=0.)continue;
+    vec2 pa=p-A.xy,ba=B.xy-A.xy; float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.);
+    clear=max(clear,smoothstep(.045,.022,length(pa-ba*h)+(n-.5)*.018)*min(1.,mix(A.z,B.z,h)*1.6));
+  }
+  vec3 d=drops(p,34.,1.),e=drops(p+.37,19.,5.),g=slide(p,13.,2.),o=slide(p+.21,8.,11.);
+  /* 메뉴와 문구 자리는 물방울을 비워 읽기 쉽게 */
+  float dry=max(smoothstep(.385,.41,p.y),smoothstep(Q.x+.05,Q.x,p.x)*smoothstep(Q.y-.03,Q.y,p.y));
+  d*=1.-dry; e*=1.-dry; g*=1.-dry; o*=1.-dry;
+  float wet=max(max(d.z*.8,e.z),max(g.z,o.z)); vec2 bend=d.xy+e.xy+g.xy+o.xy;
+  vec3 far=street(p+(n-.5)*.02,.085),near=street(p-bend*.11,mix(.011,.006,wet));
+  vec3 mist=mix(vec3(.66,.665,.60),vec3(.80,.81,.76),smoothstep(-.5,.45,p.y));
+  float m=.66+.16*(n-.5)+.05*(fine-.5);
+  vec3 fog=mix(far*1.12,mist,m);
+  vec3 col=mix(fog,near*mix(1.,.86,clear)*(.9+.1*n),max(clear*.98,wet*.7));
+  col+=.16*smoothstep(.25,.9,bend.y)*wet;
+  col*=1.-.24*smoothstep(-.2,-.9,bend.y)*wet;
+  col=mix(col,col*vec3(1.05,1.,.93),.8);
+  col+=(h2(f+fract(floor(T*10.)*.137)*91.)-.5)*.07;
+  col*=1.-.25*smoothstep(.4,1.05,length((f/R-.5)*vec2(1.15,1.3)));
   gl_FragColor=vec4(col,1.);
 }`;
 function setup(){
@@ -235,45 +267,44 @@ function setup(){
   const pr = gl.createProgram();
   [[gl.VERTEX_SHADER,"attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}"],[gl.FRAGMENT_SHADER,FS]].forEach(([t,src]) => {
     const sh = gl.createShader(t); gl.shaderSource(sh,src); gl.compileShader(sh); gl.attachShader(pr,sh);
+    if (!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) console.error(gl.getShaderInfoLog(sh));
   });
   gl.linkProgram(pr);
-  if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) { console.error(gl.getProgramInfoLog(pr)); return false; }
+  if (!gl.getProgramParameter(pr,gl.LINK_STATUS)) return false;
   gl.useProgram(pr);
   gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(pr,"a"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-  const U = n => gl.getUniformLocation(pr,n), uR=U("R"), uT=U("T"), uS=U("S"), uM=U("M"), uA=U("A"), uB=U("B");
-  const rgb = c => [1,3,5].map(i => parseInt(c.slice(i,i+2),16)/255);
-  gl.uniform3fv(U("C"), [nowName,nextName,afterName].flatMap(n => TIMES[n].flatMap(rgb)));
+  const U = n => gl.getUniformLocation(pr,n), uR=U("R"), uT=U("T"), uS=U("S"), uY=U("Y"), uP=U("P"), uQ=U("Q");
   gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   [[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]].forEach(([k,v]) => gl.texParameteri(gl.TEXTURE_2D,k,v));
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
   const tc = document.createElement("canvas"), g = tc.getContext("2d");
 
-  /* 제목을 화면 크기에 맞춰 그림. 글자 밑동이 언덕 능선에 살짝 묻히는 높이 */
+  /* 제목을 화면 크기에 맞춰 그림. 아랫줄 밑선은 화면 가운데에서 -.33 */
   const layout = (w,H,d) => {
     tc.width = w; tc.height = H;
     const pad = parseFloat(getComputedStyle($(".hero-copy")).paddingLeft)*d;
     const font = s => `700 ${s}px "Issue Display",Arial,sans-serif`;
     g.font = font(100);
     const wide = Math.max(g.measureText("ISSUE").width, g.measureText("TODAY").width)/100;
-    const size = Math.min(H*.27, (w-pad*2)/wide), cap = size*.7/H, A = cap*1.7;
-    g.fillStyle = "#000"; g.fillRect(0,0,w,H); g.font = font(size); g.globalCompositeOperation = "lighter";
-    const at = y => H*(.5-y);
-    g.fillStyle = "#f00"; g.fillText("ISSUE", pad-size*.05, at(-.139-.077*A));
-    g.fillStyle = "#0f0"; g.fillText("TODAY", pad-size*.02, at(-.331-.11*A));
-    g.globalCompositeOperation = "source-over";
+    const size = Math.min(H*.3, (w-pad*2)/wide), up = size*.86/H;
+    g.fillStyle = "#000"; g.fillRect(0,0,w,H); g.font = font(size); g.fillStyle = "#fff";
+    g.fillText("ISSUE", pad-size*.05, H*(.83-up)); g.fillText("TODAY", pad-size*.02, H*.83);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,tc);
-    gl.uniform1f(uA,A);
-    w/H < .8 ? gl.uniform4f(uB,.56,.72,.86,.92) : gl.uniform4f(uB,.4,.505,.615,.65);
+    gl.uniform1f(uY, -.33+up+.075);
+    const c = canvas.getBoundingClientRect(), m = $("#today").getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents($("#today"));
+    gl.uniform2f(uQ, (range.getBoundingClientRect().right-c.left-c.width/2)/c.height+.04, (c.height/2-m.bottom+c.top)/c.height-.015);
   };
-  let key = "";
+  let key = "", last = 0;
   paint = ms => {
     const d = Math.min(devicePixelRatio||1,1.5), w = Math.round(canvas.clientWidth*d), H = Math.round(canvas.clientHeight*d);
     if (!w || !H) return;
     if (key !== w+"x"+H) { key = w+"x"+H; canvas.width = w; canvas.height = H; gl.viewport(0,0,w,H); layout(w,H,d); }
-    mx += (tx-mx)*.05;
-    gl.uniform2f(uR,w,H); gl.uniform1f(uT,ms/1000+20); gl.uniform1f(uS,Math.min(1,scrollY/innerHeight)); gl.uniform1f(uM,mx);
+    const dt = Math.min(.1,(ms-last)/1000); last = ms;
+    for (let i = 2; i < trail.length; i += 3) trail[i] = Math.max(0, trail[i]-dt*.3);
+    gl.uniform2f(uR,w,H); gl.uniform1f(uT,ms/1000+20); gl.uniform1f(uS,Math.min(1,scrollY/innerHeight)); gl.uniform3fv(uP,trail);
     gl.drawArrays(gl.TRIANGLES,0,3);
   };
   return true;
@@ -284,7 +315,11 @@ function start(){
   if (matchMedia("(prefers-reduced-motion:reduce)").matches) { paint(0); addEventListener("resize",() => paint(0)); return; }
   let id = 0; const loop = ms => { paint(ms); id = seen ? requestAnimationFrame(loop) : 0; };
   new IntersectionObserver(([e]) => { seen = e.isIntersecting; if (seen && !id) id = requestAnimationFrame(loop); }).observe(hero);
-  addEventListener("pointermove", e => tx = e.clientX/innerWidth*2-1, {passive:true});
+  hero.addEventListener("pointermove", e => {
+    const b = canvas.getBoundingClientRect(), x = (e.clientX-b.left-b.width/2)/b.height, y = (b.height/2-e.clientY+b.top)/b.height;
+    if (trail[2] > 0 && Math.hypot(x-trail[0],y-trail[1]) < .03) return;
+    trail.copyWithin(3,0); trail.set([x,y,1]);
+  }, {passive:true});
 }
 document.fonts.load('700 100px "Issue Display"','ISSUETODAY').then(start,start);
 
